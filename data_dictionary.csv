@@ -1,0 +1,28 @@
+variable,dataset,type,unit,description,source
+iso3,D1/D2/D4,character,ISO3 code,Country code (join key),WHO GHO / World Bank
+year,D1/D2/D4,integer,year,Reference year (join key),WHO GHO / World Bank
+who_region,D1,character,category,WHO region of the country,WHO GHO
+life_exp,D1,numeric,years,Life expectancy at birth (both sexes),WHO GHO WHOSIS_000001
+u5_mortality,D1,numeric,per 1000 live births,Under-five mortality rate,WHO GHO MDG_0000000007
+mcv1_coverage,D1,numeric,percent,Measles vaccine first-dose coverage,WHO GHO WHS4_100
+dtp3_coverage,D1,numeric,percent,DTP3 immunization coverage,WHO GHO WHS4_544
+sanitation_safe,D1,numeric,percent,Population using safely managed sanitation,WHO GHO
+water_safe,D1,numeric,percent,Population using safely managed drinking water,WHO GHO
+health_exp_gdp,D1,numeric,percent of GDP,Current health expenditure,WHO GHO GHED_CHEGDP_SHA2011
+uhc_index,D1,numeric,index 0-100,UHC service coverage index,WHO GHO UHC_INDEX_REPORTED
+alcohol_lpc,D1,numeric,litres per capita,Alcohol consumption per capita,WHO GHO SA_0000001688
+skilled_birth,D1,numeric,percent,Births attended by skilled health personnel,WHO GHO MDG_0000000025
+tobacco_prev,D1,numeric,percent,Current tobacco use (age-standardized),WHO GHO M_Est_tob_curr_std
+road_deaths,D1,numeric,per 100000,Road traffic deaths,WHO GHO RS_198
+hospital_beds,D1,numeric,per 10000,Hospital beds,WHO GHO WHS6_102
+gdp_pc,D2,numeric,current US$,GDP per capita,World Bank NY.GDP.PCAP.CD
+health_exp_pc,D2,numeric,current US$,Health expenditure per capita,World Bank SH.XPD.CHEX.PC.CD
+urban_pct,D2,numeric,percent,Urban population share,World Bank SP.URB.TOTL.IN.ZS
+population,D2,numeric,persons,Total population,World Bank SP.POP.TOTL
+unemployment,D2,numeric,percent,Unemployment rate (modelled),World Bank SL.UEM.TOTL.ZS
+income,D2,factor,category,World Bank income group,World Bank
+log_gdp_pc,derived,numeric,log US$,Natural log of gdp_pc,derived
+log_health_exp_pc,derived,numeric,log US$,Natural log of health_exp_pc,derived
+high_life_exp,derived,binary,0/1,1 if life_exp is above the D1 median (cut-off in cutoffs.rds),derived
+date,D3,character,YYYY-MM-DD,First day of each month,Philippine Statistics Authority
+value,D3,numeric,index (2018=100),Monthly Consumer Price Index for the Health commodity group,Philippine Statistics Authority OpenSTAT

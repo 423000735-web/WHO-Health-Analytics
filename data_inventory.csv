@@ -1,0 +1,5 @@
+id,name,publisher,url,date_accessed,rows,cols,unit_of_observation,join_key,role,license
+D1,WHO GHO country health indicators 2010-2019,World Health Organization,https://www.who.int/data/gho,2026-12-13,1850,21,country-year,iso3+year,Primary,Verify WHO dataset-specific terms
+D2,World Bank WDI socioeconomic indicators,World Bank,https://data.worldbank.org,TODO,5320,17,country-year,iso3+year,Supplementary,Verify World Bank dataset terms
+D3,Philippine monthly Health Consumer Price Index (2018=100),Philippine Statistics Authority,https://psa.gov.ph,TODO,107,4,month,month,Time series,Verify PSA source terms
+D4,WHO GHO country health indicators 2000-2009,World Health Organization,https://www.who.int/data/gho,2026-12-13,1850,21,country-year,iso3+year,Validation,Verify WHO dataset-specific terms
