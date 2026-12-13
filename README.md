@@ -5,7 +5,7 @@ Program/Block: BSIT 4.2
 Sector: Health
 Decision-maker: Department of Health (DOH), Philippines
 
-Problem in one sentence: This project analyzes how healthcare access and socioeconomic factors are associated with life expectancy across countries and forecasts the Philippine Health Consumer Price Index to support evidence-based health planning.
+This project analyzes how healthcare access and socioeconomic factors are associated with life expectancy across countries and forecasts the Philippine Health Consumer Price Index to support evidence-based health planning.
 ## Datasets
 
 | ID | Dataset | Publisher | Link |
