@@ -1,0 +1,164 @@
+---
+title: "Health Indicators and Life Expectancy Dashboard"
+output:
+  flexdashboard::flex_dashboard:
+    orientation: rows
+    vertical_layout: fill
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+library(flexdashboard); library(tidyverse); library(plotly); library(DT); library(knitr); library(here)
+source(here("scripts", "00_config.R")); source(here("scripts", "helpers.R"))
+# The dashboard READS saved results; it never refits models. Knit report.Rmd first.
+d1  <- read_csv(proc_path("analysis_data.csv"), show_col_types = FALSE)
+mod <- readRDS(proc_path("model_results.rds"))
+fc  <- readRDS(proc_path("forecast_results.rds"))
+latest <- d1 |> dplyr::filter(year == max(year))
+```
+
+Overview
+=====================================
+
+Row
+-------------------------------------
+
+### Countries analysed
+
+```{r}
+valueBox(n_distinct(d1$iso3), caption = "Countries in the analysis", icon = "fa-globe")
+```
+
+### Average life expectancy (latest year)
+
+```{r}
+valueBox(paste(round(mean(latest$life_exp), 1), "yrs"),
+         caption = paste("Mean across countries,", max(d1$year)), icon = "fa-heartbeat")
+```
+
+### Classifier AUC (test set)
+
+```{r}
+valueBox(round(mod$auc, 2), caption = "How well the model separates high vs low life expectancy",
+         icon = "fa-bullseye")
+```
+
+Row
+-------------------------------------
+
+### The problem
+
+Life expectancy varies across countries and may be associated with healthcare access and socioeconomic conditions. This dashboard presents evidence to support the Department of Health (DOH), Philippines, in understanding these relationships and planning health programs.
+### Data sources
+
+D1 – WHO Global Health Observatory health indicators (2010–2019).
+D2 – World Bank World Development Indicators socioeconomic data.
+D3 – Philippine Statistics Authority monthly Health Consumer Price Index (2018=100).
+D4 – WHO Global Health Observatory health indicators (2000–2009), used for validation.
+
+Explore
+=====================================
+
+Row
+
+### Life expectancy vs GDP per capita
+
+```{r}
+p1 <- ggplot(latest, aes(log_gdp_pc, life_exp, colour = who_region,
+                         text = paste0(iso3, ": ", round(life_exp, 1), " yrs"))) +
+  geom_point() + labs(x = "log GDP per capita (log US$)", y = "Life expectancy (years)",
+                      colour = "WHO region")
+ggplotly(p1, tooltip = "text")
+```
+
+### Life expectancy by WHO region
+
+```{r}
+p2 <- ggplot(latest, aes(who_region, life_exp, fill = who_region)) + geom_boxplot(show.legend = FALSE) +
+  labs(x = "WHO region", y = "Life expectancy (years)")
+ggplotly(p2)
+```
+
+Row
+-------------------------------------
+
+### Search the data
+
+```{r}
+datatable(latest |> select(iso3, who_region, income, life_exp, gdp_pc, sanitation_safe,
+                           mcv1_coverage, high_life_exp) |> mutate(across(where(is.numeric), ~ round(.x, 1))),
+          filter = "top", options = list(pageLength = 10))
+```
+
+Models
+=====================================
+
+Row
+-------------------------------------
+
+### Regression: what is associated with life expectancy (plain-words summary TODO)
+
+```{r}
+datatable(mod$reg_final |> mutate(across(where(is.numeric), ~ round(.x, 3))),
+          options = list(dom = "t", pageLength = 15))
+```
+
+### Most important predictors of "high life expectancy" (|z| value)
+
+```{r}
+p3 <- mod$importance |> mutate(term = fct_reorder(term, abs_z)) |>
+  ggplot(aes(term, abs_z)) + geom_col(fill = "steelblue") + coord_flip() +
+  labs(x = NULL, y = "|z| value (larger = stronger)")
+ggplotly(p3)
+```
+
+Row
+-------------------------------------
+
+### Confusion matrix (test set)
+
+```{r}
+kable(mod$cm, caption = "Rows = predicted, columns = actual (0 = low, 1 = high)")
+```
+
+### Classification metrics
+
+```{r}
+kable(mod$cm_metrics, digits = 3)
+```
+
+### Odds ratios (95% CI)
+
+```{r}
+datatable(mod$or_tab, options = list(dom = "t", pageLength = 15))
+```
+
+Forecast
+=====================================
+
+Row
+-------------------------------------
+
+### 12-month forecast with 80% and 95% intervals
+
+```{r}
+hist_df <- fc$history |> transmute(date, value)
+p4 <- ggplot() +
+  geom_line(data = hist_df, aes(date, value)) +
+  geom_ribbon(data = fc$table, aes(date, ymin = lo95, ymax = hi95), alpha = .15, fill = "steelblue") +
+  geom_ribbon(data = fc$table, aes(date, ymin = lo80, ymax = hi80), alpha = .25, fill = "steelblue") +
+  geom_line(data = fc$table, aes(date, forecast), colour = "steelblue", linewidth = 1) +
+labs(x = "Month", y = "Health CPI Index (2018=100)",
+     title = paste("Model:", fc$best))
+ggplotly(p4)
+```
+
+Row
+-------------------------------------
+
+### Forecast table
+
+```{r}
+datatable(fc$table |> mutate(across(where(is.numeric), ~ round(.x, 1))),
+          options = list(dom = "tp", pageLength = 12))
+```

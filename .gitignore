@@ -1,0 +1,6 @@
+.Rproj.user/
+.Rhistory
+.RData
+*_cache/
+*_files/
+# GitHub rejects files over 100 MB: list big raw files here and link them in README.md

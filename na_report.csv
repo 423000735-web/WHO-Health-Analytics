@@ -1,0 +1,17 @@
+variable,n_missing,pct_missing
+tobacco_prev,1528,0.826
+skilled_birth,808,0.437
+water_safe,532,0.288
+sanitation_safe,517,0.279
+hospital_beds,466,0.252
+unemployment,50,0.027
+health_exp_gdp,39,0.021
+health_exp_pc,39,0.021
+gdp_pc,23,0.012
+alcohol_lpc,20,0.011
+mcv1_coverage,11,0.006
+uhc_index,10,0.005
+life_exp,0,0
+road_deaths,0,0
+urban_pct,0,0
+population,0,0

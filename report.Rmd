@@ -1,0 +1,460 @@
+---
+title: "Industry Analytics & Predictive Dashboard: TODO Your Project Title"
+author: "Group TODO: Member 1, Member 2, Member 3 | Sector: Health"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    code_folding: hide
+    theme: flatly
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.width = 8, fig.height = 5)
+library(tidyverse)   # dplyr, ggplot2, tidyr, readr, lubridate
+library(janitor)
+library(knitr)
+library(car)         # leveneTest(), vif(), Anova()
+library(lmtest)      # bptest()
+library(effectsize)  # cohens_d(), eta_squared(), cramers_v()
+library(emmeans)
+library(caret)       # confusionMatrix()
+library(pROC)
+library(forecast)
+library(here)
+source(here("scripts", "00_config.R"))   # SEED, ALPHA, years, indicator lists
+source(here("scripts", "helpers.R"))     # as_factors(), rmse(), mae(), get_metrics(), require_vars()
+set.seed(SEED)
+src <- "Source: WHO Global Health Observatory; World Bank WDI"
+```
+
+<!--
+READ ME FIRST (delete this comment before submitting)
+- Code is provided; every sentence marked TODO is YOUR interpretation. The project rules say
+  AI tools may not write your interpretations, so write them in your own words.
+- Run scripts/00_download_data.R and scripts/01_cleaning.R before knitting.
+- Edit variable choices ONLY in the `model-vars` chunk (Part D).
+-->
+
+# Executive Summary
+
+TODO (max 1 page, no code, no jargon): the problem, the four datasets in one sentence each,
+3 to 5 key findings with numbers, and the recommendations.
+
+# Introduction
+
+**Problem statement:** TODO (2 to 3 sentences).
+
+**Research questions:** TODO (3 to 5; every analysis below must answer at least one).
+
+**Decision-maker:** TODO (e.g., DOH Philippines or WHO Western Pacific Regional Office).
+
+# Data
+
+```{r load-data}
+d1 <- read_csv(proc_path("analysis_data.csv"), show_col_types = FALSE) |> as_factors()
+d4 <- read_csv(proc_path("validation_data.csv"), show_col_types = FALSE) |>
+  as_factors(region_levels = levels(d1$who_region))
+d3 <- read_csv(proc_path("d3_clean.csv"), show_col_types = FALSE)
+cut_info <- readRDS(proc_path("cutoffs.rds"))
+d1_cs <- d1 |> filter(year == max(year)) |>   # latest-year cross-section: one row per country
+  mutate(high_le_f = factor(high_life_exp, levels = c(0, 1), labels = c("Low", "High")),
+         income = droplevels(income))   # no empty groups in tests / ANCOVA
+```
+
+```{r data-inventory}
+read_csv(here("data", "data_inventory.csv"), show_col_types = FALSE) |>
+  kable(caption = "Data inventory")
+```
+
+```{r data-dictionary}
+read_csv(here("data", "data_dictionary.csv"), show_col_types = FALSE) |>
+  kable(caption = "Data dictionary")
+```
+
+**How the datasets were joined:** TODO (D1 + D2 on `iso3` + `year`; see the join check in Part A).
+
+# Part A. Data Cleaning
+
+```{r a-cleaning-log}
+read_csv(proc_path("cleaning_log.csv"), show_col_types = FALSE) |>
+  kable(caption = "Cleaning log")
+```
+
+```{r a-na-report}
+read_csv(proc_path("na_report.csv"), show_col_types = FALSE) |>
+  kable(digits = 3, caption = "Missing values per numeric variable in D1 (before imputation)")
+```
+
+```{r a-outliers}
+read_csv(proc_path("outliers_report.csv"), show_col_types = FALSE) |>
+  kable(digits = 2, caption = "IQR-rule outliers in D1 (flagged, not removed)")
+```
+
+```{r a-join-check}
+read_csv(proc_path("join_check.csv"), show_col_types = FALSE) |>
+  kable(caption = "Join check: row counts and unmatched keys")
+```
+
+```{r a-glimpse}
+glimpse(d1)
+```
+
+TODO: one sentence per variable justifying the missing-value strategy; keep/cap/remove decision and reason for each outlier group.
+
+# Part B. Exploratory Data Analysis
+
+```{r b-descriptives}
+num_vars <- d1 |> dplyr::select(where(is.numeric)) |>
+  dplyr::select(-year, -high_life_exp) |> names()
+
+desc_fun <- function(df, ...) df |>
+  pivot_longer(all_of(num_vars), names_to = "variable") |>
+  group_by(..., variable) |>
+  summarise(n = sum(!is.na(value)), mean = mean(value), median = median(value),
+            sd = sd(value), min = min(value), max = max(value), .groups = "drop")
+
+desc_fun(d1) |> kable(digits = 2, caption = "Descriptive statistics, all D1 rows")
+desc_fun(d1, who_region) |> kable(digits = 2, caption = "Descriptive statistics by WHO region")
+```
+
+```{r b-hist, fig.cap="Distribution of life expectancy at birth (D1, 2010-2019)"}
+ggplot(d1, aes(life_exp)) +
+  geom_histogram(bins = 30, fill = "steelblue", colour = "white") +
+  labs(title = "Distribution of life expectancy", x = "Life expectancy at birth (years)",
+       y = "Country-years (count)", caption = src)
+```
+
+```{r b-box, fig.cap="Life expectancy by WHO region"}
+ggplot(d1, aes(who_region, life_exp, fill = who_region)) +
+  geom_boxplot(show.legend = FALSE) +
+  labs(title = "Life expectancy by WHO region", x = "WHO region",
+       y = "Life expectancy (years)", caption = src)
+```
+
+```{r b-scatter, fig.cap="Life expectancy versus GDP per capita (log scale)"}
+ggplot(d1, aes(log_gdp_pc, life_exp)) +
+  geom_point(alpha = .4) + geom_smooth(method = "lm", colour = "firebrick") +
+  labs(title = "Richer countries live longer on average",
+       x = "log GDP per capita (log of current US$)", y = "Life expectancy (years)",
+       caption = src)
+```
+
+```{r b-bar, fig.cap="Mean life expectancy by income group"}
+d1 |> group_by(income) |> summarise(mean_le = mean(life_exp)) |>
+  ggplot(aes(income, mean_le)) + geom_col(fill = "darkseagreen") +
+  labs(title = "Mean life expectancy by income group", x = "World Bank income group",
+       y = "Mean life expectancy (years)", caption = src)
+```
+
+```{r b-line, fig.cap="Mean life expectancy over time by WHO region"}
+d1 |> group_by(year, who_region) |> summarise(mean_le = mean(life_exp), .groups = "drop") |>
+  ggplot(aes(year, mean_le, colour = who_region)) + geom_line(linewidth = 1) +
+  labs(title = "Life expectancy trends by WHO region", x = "Year",
+       y = "Mean life expectancy (years)", colour = "WHO region", caption = src)
+```
+
+```{r b-heatmap, fig.cap="Correlation heatmap of numeric variables", fig.height=6}
+cor_long <- cor(d1[num_vars], use = "pairwise.complete.obs") |>
+  as.table() |> as.data.frame()
+ggplot(cor_long, aes(Var1, Var2, fill = Freq)) + geom_tile() +
+  scale_fill_gradient2(limits = c(-1, 1), low = "firebrick", mid = "white", high = "steelblue") +
+  labs(title = "Correlation between variables", x = NULL, y = NULL,
+       fill = "Pearson r", caption = src) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r b-base-plot, fig.cap="Base R histogram of GDP per capita"}
+hist(d1$gdp_pc, breaks = 30, main = "GDP per capita (D2)", xlab = "GDP per capita (current US$)",
+     col = "grey80", sub = src)
+```
+
+TODO: 3 to 5 insights in plain language; each cites a number from the tables or charts above.
+
+# Part C. Hypothesis Testing
+
+Tests use the latest-year cross-section (`d1_cs`, one row per country) so observations are independent.
+
+## Test 1: Two groups differ (Welch t-test)
+
+```{r c-ttest}
+shapiro_by <- d1_cs |> group_by(high_le_f) |>
+  summarise(shapiro_p = shapiro.test(log_gdp_pc)$p.value)
+kable(shapiro_by, digits = 4, caption = "Normality check per group (Shapiro-Wilk)")
+t1 <- t.test(log_gdp_pc ~ high_le_f, data = d1_cs)   # Welch is the default
+broom::tidy(t1) |> kable(digits = 4, caption = "Welch t-test")
+cohens_d(log_gdp_pc ~ high_le_f, data = d1_cs) |> kable(digits = 3, caption = "Effect size")
+# If normality fails, use: wilcox.test(log_gdp_pc ~ high_le_f, data = d1_cs)
+```
+
+TODO: five-step write-up (1 hypotheses in words and symbols; 2 why this test; 3 assumption checks; 4 statistic, df, p, effect size; 5 decision at alpha = 0.05 and a one-sentence manager conclusion).
+
+## Test 2: Three or more groups differ (ANOVA + Tukey)
+
+```{r c-anova}
+a1 <- aov(life_exp ~ who_region, data = d1_cs)
+tibble(check = c("Shapiro-Wilk p (residuals)"), value = shapiro.test(residuals(a1))$p.value) |>
+  kable(digits = 4)
+leveneTest(life_exp ~ who_region, data = d1_cs) |> as.data.frame() |>
+  kable(digits = 4, caption = "Levene test for equal variance")
+summary(a1)[[1]] |> as.data.frame() |> kable(digits = 4, caption = "One-way ANOVA")
+eta_squared(a1) |> kable(digits = 3, caption = "Effect size (eta squared)")
+TukeyHSD(a1)$who_region |> as.data.frame() |> kable(digits = 3, caption = "Tukey HSD")
+# If assumptions fail: kruskal.test(life_exp ~ who_region, data = d1_cs)
+```
+
+TODO: five-step write-up.
+
+## Test 3: Two variables related (correlation and chi-square)
+
+```{r c-cor}
+cor.test(d1_cs$life_exp, d1_cs$sanitation_safe) |> broom::tidy() |>
+  kable(digits = 4, caption = "Pearson correlation: life expectancy vs safe sanitation")
+# If linearity fails: cor.test(..., method = "spearman")
+
+tab <- table(d1_cs$income, d1_cs$high_life_exp)
+kable(tab, caption = "Income group by high/low life expectancy")
+kable(round(chisq.test(tab)$expected, 1), caption = "Expected counts (all should be >= 5)")
+chisq.test(tab) |> broom::tidy() |> kable(digits = 4, caption = "Chi-square test")
+cramers_v(tab) |> kable(digits = 3, caption = "Effect size (Cramer's V)")
+# If expected counts < 5: fisher.test(tab, simulate.p.value = TRUE)
+```
+
+TODO: five-step write-up (remember: p < 0.05 means reject H0, not "H1 is proven").
+
+# Part D. Linear Regression
+
+```{r model-vars}
+# EDIT HERE ONLY. Variables must exist in analysis_data.csv (check Part A: some may have been dropped).
+y_var    <- "life_exp"
+x_simple <- "log_gdp_pc"
+x_multi  <- c("log_gdp_pc", "sanitation_safe", "mcv1_coverage", "health_exp_gdp", "who_region")
+x_extra  <- "urban_pct"                      # added in candidate model 2
+x_logit  <- c("log_gdp_pc", "sanitation_safe", "mcv1_coverage", "who_region")
+require_vars(d1, c(y_var, x_simple, x_multi, x_extra, x_logit))   # stops with a clear message if one is missing
+```
+
+```{r d-split}
+# D1 is a country-year panel, so split by COUNTRY (70/30) to avoid leaking a country into both sets.
+countries <- unique(d1$iso3)
+train_ids <- sample(countries, size = round(0.7 * length(countries)))
+train <- d1 |> filter(iso3 %in% train_ids)
+test  <- d1 |> filter(!iso3 %in% train_ids)
+tibble(set = c("train", "test"), rows = c(nrow(train), nrow(test)),
+       countries = c(n_distinct(train$iso3), n_distinct(test$iso3))) |> kable()
+```
+
+```{r d-models}
+m_simple <- lm(reformulate(x_simple, y_var), data = train)
+m1 <- lm(reformulate(x_multi, y_var), data = train)
+m2 <- lm(reformulate(c(x_multi, x_extra), y_var), data = train)
+
+tibble(model = c("Simple", "Multiple 1", "Multiple 2"),
+       adj_r2 = c(summary(m_simple)$adj.r.squared, summary(m1)$adj.r.squared,
+                  summary(m2)$adj.r.squared),
+       AIC = c(AIC(m_simple), AIC(m1), AIC(m2))) |>
+  kable(digits = 3, caption = "Candidate models (training set)")
+
+m_final <- if (AIC(m2) < AIC(m1)) m2 else m1
+broom::tidy(m_simple) |> kable(digits = 4, caption = "Simple regression")
+broom::glance(m_simple)[, c("r.squared", "p.value")] |> kable(digits = 4)
+broom::tidy(m_final) |> kable(digits = 4, caption = "Final multiple regression")
+```
+
+```{r d-test-metrics}
+pred_test <- predict(m_final, newdata = test)
+pred_d4   <- predict(m_final, newdata = d4)
+reg_metrics <- tibble(
+  set  = c("Test set (D1)", "Validation D4"),
+  RMSE = c(rmse(test$life_exp, pred_test), rmse(d4$life_exp, pred_d4)),
+  MAE  = c(mae(test$life_exp, pred_test), mae(d4$life_exp, pred_d4)))
+kable(reg_metrics, digits = 3, caption = "Out-of-sample error (years of life expectancy)")
+```
+
+**Fitted equations** (the simple model's numbers are filled in automatically; fill in the multiple model yourself):
+
+$$\widehat{\text{LifeExp}} = `r round(coef(m_simple)[1], 2)` + `r round(coef(m_simple)[2], 2)` \times \log(\text{GDPpc})$$
+
+$$\hat{Y} = \beta_0 + \beta_1 X_1 + \beta_2 X_2 + \beta_3 X_3 + \varepsilon$$
+
+TODO: write the final fitted equation with your numbers, interpret every coefficient in context ("holding other factors constant, ..."), and say how much RMSE changed on D4.
+
+# Part E. Model Diagnostics and Ethics
+
+```{r e-diagnostics, fig.cap="Four standard diagnostic plots for the final model", fig.height=7}
+par(mfrow = c(2, 2)); plot(m_final); par(mfrow = c(1, 1))
+```
+
+```{r e-cooks, fig.cap="Cook's distance (rule of thumb: 4/n)"}
+plot(m_final, 4)
+abline(h = 4 / nrow(train), lty = 2, col = "red")
+```
+
+```{r e-checks}
+cooks <- cooks.distance(m_final)
+tibble(check = c("Breusch-Pagan p (equal variance)", "Shapiro-Wilk p (residuals)",
+                 "Influential points (Cook's D > 4/n)"),
+       value = c(bptest(m_final)$p.value, shapiro.test(residuals(m_final))$p.value,
+                 sum(cooks > 4 / nrow(train)))) |> kable(digits = 4)
+vif(m_final) |> as.data.frame() |> kable(digits = 2, caption = "VIF (GVIF for factors; rule of thumb < 5)")
+```
+
+TODO: one verdict per assumption (linearity, normality, equal variance, multicollinearity, influence) and what you did if violated. Note that D1 contains repeated years per country, so residuals may be correlated within a country: discuss this.
+
+**Ethics paragraph:** TODO (name one way the data or model could be biased or misused, and what you did or recommend).
+
+# Part F. Logistic Regression
+
+```{r f-model}
+m_log <- glm(reformulate(x_logit, "high_life_exp"), family = binomial, data = train)
+or_tab <- exp(cbind(OR = coef(m_log), confint(m_log))) |> round(3) |>
+  as.data.frame() |> rownames_to_column("term")
+kable(or_tab, caption = "Odds ratios with 95% confidence intervals")
+```
+
+```{r f-confusion}
+thr <- 0.5   # justify or change in your write-up
+eval_logit <- function(data) {
+  p <- predict(m_log, newdata = data, type = "response")
+  pred <- factor(as.integer(p >= thr), levels = c(0, 1))
+  act  <- factor(data$high_life_exp, levels = c(0, 1))
+  list(p = p, cm = confusionMatrix(pred, act, positive = "1"))
+}
+res_test <- eval_logit(test); res_d4 <- eval_logit(d4)
+kable(res_test$cm$table, caption = "Confusion matrix, test set (rows = predicted, columns = actual)")
+
+bind_rows(`Test set (D1)` = get_metrics(res_test$cm), `Validation D4` = get_metrics(res_d4$cm),
+          .id = "set") |> kable(digits = 3, caption = "Classification metrics")
+```
+
+```{r f-roc, fig.cap="ROC curve on the test set"}
+roc_obj <- roc(test$high_life_exp, res_test$p, quiet = TRUE)
+plot(roc_obj, main = paste0("ROC curve (AUC = ", round(auc(roc_obj), 3), ")"))
+```
+
+**Outcome definition:** `high_life_exp = 1` when life expectancy is above the D1 median (`r round(cut_info$cutoff, 1)` years). TODO: why this matters to the decision-maker.
+
+$$\log\left(\frac{p}{1-p}\right) = \beta_0 + \beta_1 X_1 + \beta_2 X_2 + \beta_3 X_3$$
+
+TODO: interpret at least two odds ratios; explain which error (false positive or false negative) costs more in health and why you chose this threshold.
+
+# Part G. ANCOVA
+
+```{r g-ancova}
+# Outcome: life_exp | group: income | covariate: log_health_exp_pc  (latest-year cross-section)
+anc_int <- lm(life_exp ~ income * log_health_exp_pc, data = d1_cs)
+Anova(anc_int, type = 2) |> as.data.frame() |> rownames_to_column("term") |>
+  kable(digits = 4, caption = "Step 1: homogeneity of slopes (the interaction should NOT be significant)")
+
+anc <- lm(life_exp ~ log_health_exp_pc + income, data = d1_cs)
+Anova(anc, type = 2) |> as.data.frame() |> rownames_to_column("term") |>
+  kable(digits = 4, caption = "Step 2: ANCOVA (Type II)")
+
+raw_means <- d1_cs |> group_by(income) |> summarise(raw_mean = mean(life_exp), .groups = "drop")
+adj_means <- as.data.frame(emmeans(anc, "income")) |> dplyr::select(income, adj_mean = emmean, SE)
+left_join(raw_means, adj_means, by = "income") |>
+  kable(digits = 2, caption = "Raw vs adjusted (estimated marginal) means")
+```
+
+$$Y_{ij} = \mu + \tau_i + \beta\,(X_{ij} - \bar{X}) + \varepsilon_{ij}$$
+
+TODO: how does the conclusion change once the covariate is controlled for? If the interaction is significant, say so and what you would do.
+
+# Part H. Time-Series Forecasting
+
+```{r h-ts, fig.cap="Monthly series (D3)"}
+x <- ts(d3$value, start = c(year(min(d3$date)), month(min(d3$date))), frequency = 12)
+autoplot(x) + labs(title = "TODO series title", x = "Year", y = "TODO unit",
+                   caption = "Source: TODO publisher (D3)")
+```
+
+```{r h-decompose, fig.cap="STL decomposition: trend, seasonal and remainder", fig.height=7}
+autoplot(stl(x, s.window = "periodic")) + labs(title = "STL decomposition")
+```
+
+```{r h-models}
+h <- 12; n <- length(x)
+train_ts <- window(x, end = time(x)[n - h])
+test_ts  <- window(x, start = time(x)[n - h + 1])
+
+fc_fun <- list(
+  `Seasonal naive` = function(y) snaive(y, h = h, level = c(80, 95)),
+  ETS              = function(y) forecast(ets(y), h = h, level = c(80, 95)),
+  `Auto ARIMA`     = function(y) forecast(auto.arima(y), h = h, level = c(80, 95)))
+fc_test <- lapply(fc_fun, function(f) f(train_ts))
+acc <- map_dfr(fc_test, ~ as_tibble_row(accuracy(.x, test_ts)["Test set", c("RMSE", "MAE", "MAPE")]),
+               .id = "Model")
+kable(acc, digits = 3, caption = "Test-set accuracy, last 12 months held out")
+best <- acc$Model[which.min(acc$RMSE)]   # change if you can justify another choice
+cat("Best model by RMSE:", best)
+```
+
+```{r h-residuals, fig.cap="Residual checks for the best model (Ljung-Box test in the output)"}
+checkresiduals(fc_test[[best]])
+```
+
+```{r h-forecast, fig.cap="12-month forecast with 80% and 95% intervals"}
+fc_best <- fc_fun[[best]](x)   # refit on the full series
+autoplot(fc_best) + labs(title = paste("12-month forecast:", best), x = "Year",
+                         y = "TODO unit", caption = "Source: TODO publisher (D3)")
+
+fc_dates <- seq(max(d3$date) %m+% months(1), by = "month", length.out = h)
+fc_tbl <- tibble(date = fc_dates, forecast = as.numeric(fc_best$mean),
+                 lo80 = as.numeric(fc_best$lower[, 1]), hi80 = as.numeric(fc_best$upper[, 1]),
+                 lo95 = as.numeric(fc_best$lower[, 2]), hi95 = as.numeric(fc_best$upper[, 2]))
+kable(fc_tbl, digits = 1, caption = "Forecast table")
+```
+
+TODO: what the forecast means for the decision-maker, including the width of the uncertainty band.
+
+```{r save-results, include=FALSE}
+# Saves results that dashboard.Rmd reads (the dashboard never refits models).
+dir.create(proc_path(), showWarnings = FALSE, recursive = TRUE)
+saveRDS(list(
+  reg_final = broom::tidy(m_final), reg_metrics = reg_metrics, or_tab = or_tab,
+  cm = res_test$cm$table, cm_metrics = get_metrics(res_test$cm),
+  auc = as.numeric(auc(roc_obj)),
+  importance = tibble(term = rownames(summary(m_log)$coefficients)[-1],
+                      abs_z = abs(summary(m_log)$coefficients[-1, "z value"])),
+  threshold = thr), proc_path("model_results.rds"))
+saveRDS(list(history = d3, table = fc_tbl, acc = acc, best = best),
+        proc_path("forecast_results.rds"))
+```
+
+# Part I. Recommendations and Limitations
+
+**Summary table:** TODO. One row per research question: method used, key result (with its number), what it means.
+
+| Research question | Method | Key result | What it means |
+|---|---|---|---|
+| TODO | TODO | TODO | TODO |
+
+**Recommendations (3 to 5):** TODO. Each must point to a specific result from Parts B to H.
+
+**Limitations:** TODO (data quality, panel/repeated-measures structure, imputation, causation vs correlation, forecast uncertainty).
+
+**Future work:** TODO (one or two ideas).
+
+# References
+
+```{r refs, results='asis'}
+cat("- World Health Organization. (n.d.). *Global Health Observatory*. https://www.who.int/data/gho (TODO: access date)\n")
+cat("- World Bank. (n.d.). *World Development Indicators*. https://data.worldbank.org (TODO: access date)\n")
+cat("- TODO: D3 publisher, title, URL, access date\n\n")
+pkgs <- c("tidyverse", "janitor", "knitr", "car", "lmtest", "effectsize",
+          "emmeans", "caret", "pROC", "forecast", "here", "WDI")
+for (p in pkgs[sapply(pkgs, requireNamespace, quietly = TRUE)]) {   # skips any not installed
+  print(citation(p), style = "text"); cat("\n")
+}
+```
+
+# Appendix
+
+**AI use statement:** TODO (list any AI use, e.g., explaining error messages; AI may not generate data or write interpretations).
+
+```{r session-info}
+sessionInfo()
+```

@@ -1,0 +1,14 @@
+"code","name","status","rows","date_accessed"
+"WHOSIS_000001","life_exp","downloaded",14112,2026-12-13
+"MDG_0000000007","u5_mortality","downloaded",64510,2026-12-13
+"WHS4_100","mcv1_coverage","downloaded",5337,2026-12-13
+"WHS4_544","dtp3_coverage","downloaded",1030,2026-12-13
+"WSH_SANITATION_SAFELY_MANAGED","sanitation_safe","downloaded",9548,2026-12-13
+"WSH_WATER_SAFELY_MANAGED","water_safe","downloaded",9011,2026-12-13
+"GHED_CHEGDP_SHA2011","health_exp_gdp","downloaded",4852,2026-12-13
+"UHC_INDEX_REPORTED","uhc_index","downloaded",5160,2026-12-13
+"SA_0000001688","alcohol_lpc","downloaded",6350,2026-12-13
+"MDG_0000000025","skilled_birth","downloaded",2781,2026-12-13
+"M_Est_tob_curr_std","tobacco_prev","downloaded",5742,2026-12-13
+"RS_198","road_deaths","downloaded",14112,2026-12-13
+"WHS6_102","hospital_beds","downloaded",2958,2026-12-13

@@ -1,0 +1,9 @@
+step,rows_before,rows_after,reason
+"GHO: keep country-level total rows, non-missing values, D1+D4 years",44183,34613,Only country rows with a numeric value in the study years are usable
+Pivot wide; drop rows with no life expectancy; distinct(),4470,3700,Outcome variable must be present; duplicates removed
+Join D1 with D2 (iso3 + year),1850,1850,Left join keeps all D1 rows; unmatched rows are listed in join_check.csv
+D1: keep countries with an income group and WHO region,1850,1850,Needed for group comparisons; aggregates and unclassified economies removed
+D4: keep countries with an income group and WHO region,1850,1850,Needed for group comparisons; aggregates and unclassified economies removed
+Drop columns > MAX_MISSING NA; median-impute the rest,1850,1850,"Dropped: tobacco_prev, skilled_birth. Median is robust to skew. EDIT this reason to match your own justification."
+Flag IQR outliers (no rows removed),1850,1850,Extreme values are real countries; decide keep/cap/remove per variable in Part A
+"D3: parse dates/values, remove duplicate months",107,107,"Monthly series must have unique, complete months for ts()"
